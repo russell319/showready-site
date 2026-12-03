@@ -1,8 +1,54 @@
 -- ShowReady: outreach links to /welcome/ instead of asking for a reply.
--- 1. outreach_fill gains {welcome_url}: /welcome/?for=<category>&area=<council>&ref=outreach
+-- 1. outreach_fill gains {welcome_url}: /welcome/?for=<category>&area=<council>&ref=<prospect's welcome_token>
+-- 1b. Click tracking: outreach_clicks table, outreach_click() for the page, admin_outreach_clicks() for you
 -- 2. All six outreach templates rewritten: problem first, founder background, founding-supplier invite, one link.
 -- Data and function change only. Safe to apply before or after the /welcome/ page goes live,
 -- but don't send outreach until the page is live.
+
+
+-- Click tracking: each prospect gets a random link token (not their opt-out token, not personal data).
+alter table public.supplier_prospects add column if not exists welcome_token uuid not null default gen_random_uuid();
+create unique index if not exists supplier_prospects_welcome_token_key on public.supplier_prospects (welcome_token);
+
+create table if not exists public.outreach_clicks (
+  id bigserial primary key,
+  prospect_id uuid not null references public.supplier_prospects(id) on delete cascade,
+  step text not null check (step in ('view', 'signup_click')),
+  created_at timestamptz not null default now()
+);
+create index if not exists outreach_clicks_prospect_idx on public.outreach_clicks (prospect_id, created_at);
+alter table public.outreach_clicks enable row level security;  -- no policies: only the functions below touch it
+comment on table public.outreach_clicks is 'Visits to /welcome/ from outreach links, and clicks on its sign-up buttons. Written by outreach_click() only.';
+
+-- Called by the welcome page. Unknown tokens are ignored; repeat events within 30 minutes are not recorded twice.
+create or replace function public.outreach_click(p_ref uuid, p_step text)
+returns void language plpgsql security definer set search_path to '' as $$
+declare v_id uuid;
+begin
+  if p_step not in ('view', 'signup_click') then return; end if;
+  select id into v_id from public.supplier_prospects where welcome_token = p_ref;
+  if v_id is null then return; end if;
+  if exists (select 1 from public.outreach_clicks where prospect_id = v_id and step = p_step and created_at > now() - interval '30 minutes') then return; end if;
+  insert into public.outreach_clicks (prospect_id, step) values (v_id, p_step);
+end $$;
+revoke all on function public.outreach_click(uuid, text) from public;
+grant execute on function public.outreach_click(uuid, text) to anon, authenticated;
+
+-- For admins: who clicked through, newest first
+create or replace function public.admin_outreach_clicks(p_days int default 30)
+returns table (business_name text, council text, public_email text, status text, first_contacted_at timestamptz,
+               first_view timestamptz, views bigint, signup_clicks bigint, last_activity timestamptz)
+language sql stable security definer set search_path to '' as $$
+  select p.business_name, p.council, p.public_email, p.status, p.first_contacted_at,
+         min(c.created_at) filter (where c.step = 'view'), count(*) filter (where c.step = 'view'),
+         count(*) filter (where c.step = 'signup_click'), max(c.created_at)
+  from public.outreach_clicks c join public.supplier_prospects p on p.id = c.prospect_id
+  where c.created_at > now() - make_interval(days => greatest(p_days, 1))
+    and exists (select 1 from public.profiles a where a.id = auth.uid() and a.is_admin)
+  group by p.id order by max(c.created_at) desc
+$$;
+revoke all on function public.admin_outreach_clicks(int) from public, anon;
+grant execute on function public.admin_outreach_clicks(int) to authenticated;
 
 create or replace function public.outreach_category(p public.supplier_prospects)
 returns text language sql immutable set search_path to 'public' as $$
@@ -26,7 +72,7 @@ as $function$
   select replace(replace(replace(replace(replace(replace(replace(coalesce(p_tpl,''),
     '{welcome_url}', 'https://beshowready.co.uk/welcome/?for=' || public.outreach_category(p)
         || case when coalesce(p.council,'') <> '' then '&area=' || replace(replace(replace(p.council, '%', '%25'), '&', '%26'), ' ', '%20') else '' end
-        || '&ref=outreach'),
+        || '&ref=' || p.welcome_token::text),
     '{business_name}', coalesce(p.business_name,'')),
     '{council}', coalesce(nullif(p.council,''), 'your area')),
     '{source_text}', case p.source when 'fsa' then 'the Food Standards Agency''s public food hygiene register'

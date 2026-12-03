@@ -260,6 +260,24 @@ footer a { color: var(--muted); }
   var extra = "&from=welcome" + (key ? "&cat=" + encodeURIComponent(key) : "");
   ["ctaTop", "ctaBottom"].forEach(function (id) { var a = $(id); if (a) a.href = a.getAttribute("href") + extra; });
 
+  // Outreach click tracking: ?ref= is the prospect's random link token. Records a visit and sign-up button clicks.
+  var ref = String(q.get("ref") || "").toLowerCase();
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(ref)) {
+    try { sessionStorage.setItem("sr_outreach_ref", ref); } catch (e) {}
+    var RPC = "https://osqlwddeobiklrpdnons.supabase.co/rest/v1/rpc/outreach_click", KEY = "sb_publishable_x1S_frhnL8oZT0POw5W_3g_FC1ZuMX8";
+    var track = function (step) {
+      try {
+        fetch(RPC, { method: "POST", keepalive: true,
+          headers: { "apikey": KEY, "Authorization": "Bearer " + KEY, "Content-Type": "application/json" },
+          body: JSON.stringify({ p_ref: ref, p_step: step }) }).catch(function () {});
+      } catch (e) {}
+    };
+    track("view");
+    ["ctaTop", "ctaBottom"].forEach(function (id) { var a = $(id); if (a) a.addEventListener("click", function () { track("signup_click"); }); });
+    // Tidy the address bar so a forwarded link doesn't count as this business
+    try { history.replaceState(null, "", location.pathname + "?for=" + encodeURIComponent(key) + (area ? "&area=" + encodeURIComponent(area) : "")); } catch (e) {}
+  }
+
   // Founding offer countdown; after the deadline the offer section switches to the standard wording
   var end = new Date("2026-12-31T23:59:59Z"), now = new Date(), days = Math.ceil((end - now) / 86400000);
   if (days > 1) $("countdown").textContent = days + " days left to join as a founding supplier";
