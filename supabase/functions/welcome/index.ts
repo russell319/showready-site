@@ -36,7 +36,7 @@ function supplierMail(first: string | null, business: string | null, founding: b
     subject: business ? `Welcome to ShowReady, ${business}` : "Welcome to ShowReady",
     paras: [
       `Hi ${first ?? "there"},`,
-      `Welcome to ShowReady. ${business ? business + " is" : "You're"} now set up on the platform event organisers use to plan their events.`,
+      `Welcome to ShowReady. ${business ? business + " is" : "You're"} now set up on a platform built for event organisers.`,
       "We built ShowReady after years supplying festivals, motorsport and equestrian events, where too much of the job was chasing organisers who didn't know what they needed until the week before. ShowReady gives organisers a clear plan from day one, and puts the right suppliers in front of them while they're still planning.",
       "One thing to do this week:",
     ],
