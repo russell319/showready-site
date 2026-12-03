@@ -3726,6 +3726,7 @@ window.SR_ACCOUNT_PAGE = { kind: 'plans', store: 'showready-planner-v1', remoteK
         if (up) h += '<label for="srName">Your name or business (optional)</label><input id="srName" type="text" maxlength="120" autocomplete="name">' +
           '<label for="srRole">I’m mainly</label><select id="srRole">' + roleOptions(askedRole || P.role) + '</select>' +
           '<p class="muted" style="font-size:13px">Organising and supplying needs the Combined plan after the pilot. Students: sign up with your university or college email for 50% off Film plans.</p>' +
+          '<label class="remember" style="margin-top:10px"><input type="checkbox" id="srNewsUp"> Send me ShowReady news, tips and offers (unsubscribe any time)</label>' +
           '<p class="muted">By creating an account you agree to the <a href="/terms.html" target="_blank" rel="noopener">terms</a>. The <a href="/privacy.html" target="_blank" rel="noopener">privacy notice</a> says what we keep and why.</p>';
         h += '<div class="row"><button class="btn primary" type="submit" data-act>' + (up ? 'Create account' : 'Log in') + '</button></div></form>';
         if (!up) h += '<p><button type="button" class="linky" data-view="link">Email me a log-in link instead</button> · <button type="button" class="linky" data-view="forgot">Forgot password?</button></p>';
@@ -3745,7 +3746,8 @@ window.SR_ACCOUNT_PAGE = { kind: 'plans', store: 'showready-planner-v1', remoteK
         '<button class="btn small" type="button" data-act="switchSide">' + other.t + '</button>' + (P.kind !== 'film' && curRole === 'film' ? '<a class="btn small" href="' + START.film + '">Go to Film &amp; TV</a>' : '') + '</div>' +
         '<label for="srAlertMode" style="display:block;margin-top:12px;font-weight:700">Email me about enquiries and messages</label>' +
         '<select id="srAlertMode" style="width:100%;margin-top:4px">' + [['instant', 'Straight away, every time'], ['smart', 'New enquiries straight away, the rest in one 7am summary'], ['daily', 'One summary each morning at 7am'], ['off', 'No emails (check Messages yourself)']].map(function (o) { return '<option value="' + o[0] + '"' + (alertMode() === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' +
-        '<label class="remember" style="margin-top:10px"><input type="checkbox" id="srAlerts"' + (A.profile && A.profile.email_alerts === false ? '' : ' checked') + '> Email me about changes to my council’s details</label>';
+        '<label class="remember" style="margin-top:10px"><input type="checkbox" id="srAlerts"' + (A.profile && A.profile.email_alerts === false ? '' : ' checked') + '> Email me about changes to my council’s details</label>' +
+        '<label class="remember" style="margin-top:6px"><input type="checkbox" id="srNews"' + (A.profile && A.profile.marketing_opt_in ? ' checked' : '') + '> Send me ShowReady news, tips and offers</label>';
       var pi = planInfo(A.profile);
       h += '<div class="plancard" id="srPlanCard"><div class="ptop"><span class="plbl">Your plan</span><b class="pname">' + esc(pi.lapsed ? 'Free' : pi.name) + '</b>' +
         (pi.founding ? '<span class="pbadge">Founding member</span>' : '') + '</div><p>' +
@@ -3853,7 +3855,7 @@ window.SR_ACCOUNT_PAGE = { kind: 'plans', store: 'showready-planner-v1', remoteK
         var landAt = role === 'supplier' ? location.origin + '/suppliers/' : role === 'organiser' ? location.origin + '/app/' : role === 'film' ? location.origin + '/film/' : here;
         if (!/^\/(app|suppliers)\/$/.test(location.pathname) && role !== 'film') landAt = here;
         A.freshLogin = true;
-        return c.auth.signUp({ email: email, password: pass, options: { emailRedirectTo: landAt, data: { role: role, display_name: v('srName') } } }).then(function (r) {
+        return c.auth.signUp({ email: email, password: pass, options: { emailRedirectTo: landAt, data: { role: role, display_name: v('srName'), marketing_opt_in: !!(el('srNewsUp') && el('srNewsUp').checked) } } }).then(function (r) {
           if (r.error) throw r.error;
           // Build 57: an email that already has an account comes back with no identities and no email is sent
           if (r.data && r.data.user && Array.isArray(r.data.user.identities) && r.data.user.identities.length === 0) { say('There’s already a ShowReady account for ' + email + '. Choose Log in, or Forgot password if you don’t know the password.'); return; }
@@ -3979,6 +3981,15 @@ window.SR_ACCOUNT_PAGE = { kind: 'plans', store: 'showready-planner-v1', remoteK
       });
       return;
     }
+    if (e.target && e.target.id === 'srNews' && A.user && A.client) {
+      var news = e.target.checked;
+      A.client.from('profiles').update({ marketing_opt_in: news }).eq('id', A.user.id).then(function (r) {
+        if (r && r.error) { say('Couldn’t save that. Try again.', 'bad'); return; }
+        A.profile = Object.assign({}, A.profile, { marketing_opt_in: news });
+        say(news ? 'Thanks. You’ll get ShowReady news, tips and offers. Unsubscribe any time.' : 'ShowReady news emails are off.');
+      });
+      return;
+    }
     if (e.target && e.target.id === 'srAlerts' && A.user && A.client) {
       var on = e.target.checked, keep = alertMode();
       A.client.from('profiles').update({ email_alerts: on, alert_mode: keep }).eq('id', A.user.id).then(function (r) {
@@ -4078,7 +4089,7 @@ window.SR_ACCOUNT_PAGE = { kind: 'plans', store: 'showready-planner-v1', remoteK
   }
   function checkAdFree() {
     var uid = A.user.id;
-    A.client.from('profiles').select('plan, plan_expires, founding, ad_free, role, display_name, email_alerts, alert_mode, student, is_admin, logo_v, billing_status, plan_cancel_at, plan_grant_reason, stripe_subscription_id').maybeSingle().then(function (r) {
+    A.client.from('profiles').select('plan, plan_expires, founding, ad_free, role, display_name, email_alerts, marketing_opt_in, alert_mode, student, is_admin, logo_v, billing_status, plan_cancel_at, plan_grant_reason, stripe_subscription_id').maybeSingle().then(function (r) {
       var p = r && !r.error && r.data ? r.data : {};
       if (window.SRLogo) window.SRLogo.bind(A.client, uid, p.logo_v, function () { if (!back.hidden) render(); });
       A.profile = p; var free = planInfo(p).adFree; if (!back.hidden) render(); loadOffer();
